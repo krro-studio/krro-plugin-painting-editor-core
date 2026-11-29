@@ -15,7 +15,10 @@
    [:light :lock true]
    "classpath:/resources/krro/plugin/painting/editor/core/icons/lock.light.png"
    [:light :lock false]
-   "classpath:/resources/krro/plugin/painting/editor/core/icons/lock-open.light.png"})
+   "classpath:/resources/krro/plugin/painting/editor/core/icons/lock-open.light.png"
+   [:light :trash]
+   "classpath:/resources/krro/plugin/painting/editor/core/icons/trash.light.png"
+   })
 
 (defn- url* [path]
   (router/resolve icon-router path))

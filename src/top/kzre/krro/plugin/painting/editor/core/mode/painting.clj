@@ -1,12 +1,13 @@
 (ns top.kzre.krro.plugin.painting.editor.core.mode.painting
   "单张画布的绘制, 插画，漫画走这个流程。绘制数据直接进入 CanvasData."
   (:require
+    [taoensso.timbre :as log]
     [top.kzre.krro.core.core :as core]
+    [top.kzre.krro.core.core :as kcc]
     [top.kzre.krro.core.frame :as frame]
     [top.kzre.krro.plugin.painting.core.spec :as spec]
     [top.kzre.krro.plugin.painting.core.store :as store]
     [top.kzre.krro.plugin.painting.editor.core.ui.layer-browser :as lb]
-    [top.kzre.krro.plugin.painting.editor.core.ui.menu-bar :as menu-bar]
     [top.kzre.krro.plugin.painting.editor.core.ui.tool-bar :as tb]
     [top.kzre.krro.ui.core.core :as krro.ui]))
 
@@ -25,8 +26,18 @@
       (when canvas-id
         (store/reg-canvas-store canvas-id)))))
 
+;; TODO FIX menu 使用注册的方式编写，因为各个插件共用一个menu
+
+;(menu-bar/menu-bar frame)
 (defn- component [_]
-  (let [state-atom  (atom {})]
+  (log/info "create component instance")
+  (let [state-atom  (atom {})
+        split-atom 
+        (atom 
+          {:dragging false
+           :start-x nil
+           :start-left-basis 200
+           :left-basis 200})]
     {:on-unmount
      (fn [_]
        ;; 画布资源，由SPA 组件管理
@@ -37,18 +48,65 @@
        (let [canvas-id (frame/param frame spec/canvas-id-key)]
          (ensure-canvas state-atom canvas-id)
          (if canvas-id
-           [:block {:direction :vertical}
-            (menu-bar/menu-bar frame)
-            [:split {:direction :vertical
-                     :grow      true}
-             ;; 顶部工具选择栏
-             (tb/tool-bar-vnode canvas-id frame)
-             [:split {:direction :horizontal
-                      :grow      true}
-              ;; 左侧画布
-              [:krro.painting/canvas {:krro.painting/canvas-id canvas-id}]
-              ;; 右侧图层面板
-              (lb/layer-browser canvas-id frame)]]]
+           [:dom {}
+            [:div {:style {:width "100%"
+                           :height "100%"}}
+             [:div {:style {:display "flex"
+                            :flex-direction "column"
+                            :width "100%"
+                            :height "100%"
+                           }
+                    }
+              ;; 顶部工具选择栏
+              (tb/tool-bar-vnode
+                {:style {:width "auto"}}
+                canvas-id frame)
+              [:div {:style
+                     {:flex-grow 1
+
+                      :display "flex"
+                      :flex-direction "row"}}
+               ;; 左侧画布
+               [:krro.painting/canvas
+                {:krro.painting/canvas-id canvas-id
+                 :style
+                 {:flex-basis
+                  (let [{:keys [left-basis]} @split-atom]
+                    (log/info "set flex-basis=" left-basis)
+                    (str (double left-basis) "px"))
+                  }}]
+               [:div
+                {:style
+                 {:width "5px"
+                  :cursor "h_resize"}
+                 :on-drag
+                 (fn [{:keys [screen-x]}]
+                  (let [{:keys [dragging start-x start-left-basis]} @split-atom]
+                    (when (and dragging start-x start-left-basis)
+                      (let [delta (- screen-x start-x)
+                            new-basis (double (+ start-left-basis delta))]
+                        (swap! split-atom assoc
+                               :left-basis new-basis)
+                        (kcc/rerender! frame)
+                        (log/info "on drag, new-basis=" new-basis))
+                      ))
+                   )
+                 :on-press
+                 (fn [{:keys [screen-x]}]
+                   (swap! split-atom assoc
+                          :dragging true
+                          :start-x screen-x
+                          :start-left-basis (:left-basis @split-atom)))
+                 :on-release
+                 (fn [e]
+                   (swap! split-atom assoc
+                          :dragging false))}]
+               ;; 右侧图层面板
+               (lb/layer-browser
+                 {:style
+                  {:flex-grow 1
+                   }}
+                 canvas-id frame)]]]]
            [:text :content "Invalid Canvas State."])
          ))}))
 

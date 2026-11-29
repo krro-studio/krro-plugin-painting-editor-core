@@ -96,7 +96,7 @@
                 (store/dispatch
                   [:oplog/toggle-layer-visibility
                    canvas-id layer-id
-                   {:undo true}]))}]
+                   {:undo? true}]))}]
      ;; 组展开/折叠图标
      (when (layer.group/group? layer)
        [:image {:src "classpath:/resources/krro/plugin/painting/editor/core/icons/caret-right.light.png"
@@ -155,7 +155,7 @@
       (layer-row info canvas-id params))))
 
 ;; ── 图层面板 ────────────────────────────────────────
-(defn layer-browser [canvas-id frame]
+(defn layer-browser [props canvas-id frame]
   (let [layers      @(store/subscribe canvas-id :layers)
         current-layer-id @(store/subscribe canvas-id :current-layer-id)
         selected-layer-ids @(store/subscribe canvas-id :selected-layer-ids)
@@ -164,10 +164,11 @@
          :selected-layer-ids selected-layer-ids}
         tree        (build-layer-tree layers)]
     [:block
-     {:direction :vertical
-      :stylesheet
-      "classpath:/resources/krro/plugin/painting/editor/core/stylesheets/layer_browser.dark.edn"
-      :class ["layer-browser"]}
+     (merge props
+            {:direction :vertical
+             :stylesheet
+             "classpath:/resources/krro/plugin/painting/editor/core/stylesheets/layer_browser.dark.edn"
+             :class ["layer-browser"]})
      [:text {:class "layer-browser-title"
              :content "Layers"}]
      ;; 图层列表
@@ -182,12 +183,34 @@
      [:block {:class "layer-toolbar"
               :direction :horizontal
               :spacing "4px"}
-      [:krro.painting/add-layer-popup {:krro.painting/canvas-id canvas-id}]
-      [:image {:src "classpath:/resources/krro/plugin/painting/editor/core/icons/x.light.png"
+      [:dom {:style
+             {:pref-width "20px"
+              :pref-height "20px"
+              }
+             }
+       [:div {:style
+              {:position "relative"
+               :z-index 100}}
+        [:div {:style
+               {
+                :position "absolute"
+                :left 10
+                :top 10
+                :background-color "#FF0000"
+                }}
+         [:text {:content "context menu"
+                 :style {:pref-height "20px"
+                         :text-fill "white"}}]]]
+       [:krro.painting/add-layer-popup {:krro.painting/canvas-id canvas-id}]]
+
+      [:image {:src (icon/light-dark [:trash])
                :width 20
+               ;; 删除图层
                :on-click
                (fn [_]
-                 (log/info "on-click"))}]
+                 (log/info "on-click")
+                 (store/dispatch
+                   [:delete-selected-layers canvas-id]))}]
       [:button {:class "layer-toolbar-button" :content "dup"
                 :on-click
                 (fn [_]
