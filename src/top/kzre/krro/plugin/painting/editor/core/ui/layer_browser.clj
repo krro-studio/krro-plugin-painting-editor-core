@@ -1,16 +1,19 @@
 (ns top.kzre.krro.plugin.painting.editor.core.ui.layer-browser
   "图层面板：标题、图层列表（递归树结构，支持拖拽排序）和工具栏。"
   (:require
-   [taoensso.timbre :as log]
-   [top.kzre.krro.canvas.core.layer.core :as layer.core]
-   [top.kzre.krro.canvas.core.layer.group :as layer.group]
-   [top.kzre.krro.canvas.core.layer.path :as layer.path]
-   [top.kzre.krro.plugin.painting.core.ops.layer-undo :as layer-undo]
-   [top.kzre.krro.plugin.painting.core.project.canvas :as pc]
-   [top.kzre.krro.plugin.painting.core.project.layer :as project.layer]
-   [top.kzre.krro.plugin.painting.core.store :as store]
-   [top.kzre.krro.plugin.painting.editor.core.icon :as icon]
-   [top.kzre.krro.ui.core.spec.drag :as drag-spec]))
+    [taoensso.timbre :as log]
+    [top.kzre.krro.canvas.core.layer.core :as layer.core]
+    [top.kzre.krro.canvas.core.layer.group :as layer.group]
+    [top.kzre.krro.canvas.core.layer.path :as layer.path]
+    [top.kzre.krro.core.core :as kcc]
+    [top.kzre.krro.core.frame :as frame]
+    [top.kzre.krro.plugin.painting.core.ops.layer-undo :as layer-undo]
+    [top.kzre.krro.plugin.painting.core.project.canvas :as pc]
+    [top.kzre.krro.plugin.painting.core.project.layer :as project.layer]
+    [top.kzre.krro.plugin.painting.core.store :as store]
+    [top.kzre.krro.plugin.painting.editor.core.icon :as icon]
+    [top.kzre.krro.ui.core.spec.drag :as drag-spec]
+    [top.kzre.krro.ui.core.spec.popup :as popup]))
 
 (defrecord LayerRowInfo
   [layer-id                                                       ;; 图层id
@@ -163,55 +166,72 @@
         {:current-layer-id current-layer-id
          :selected-layer-ids selected-layer-ids}
         tree        (build-layer-tree layers)]
-    [:block
-     (merge props
-            {:direction :vertical
-             :stylesheet
-             "classpath:/resources/krro/plugin/painting/editor/core/stylesheets/layer_browser.dark.edn"
-             :class ["layer-browser"]})
-     [:text {:class "layer-browser-title"
+    [:div
+     (kcc/merge-deep
+       props
+       {:class ["layer-browser"]})
+     [:text {:class ["layer-browser-title"]
              :content "Layers"}]
-     ;; 图层列表
-     [:scroll {:class ["layer-list"]}
+     ;; 图层关键的元信息
+     [:div {:display "flex"
+            :flex-direction "column"}
+      ;; 合成模式
+      [:text {:content "Normal"}]
+      [:text {:content "Opacity"}]]
+     ;; 图层列表, 上下文在鼠标位置显示
+     [:scroll {:class ["layer-list"]
+               :style
+               {:min-width "0px"
+                :min-height "0px"}}
       (into [:block
              {:direction :vertical
-              :grow true}]
+              :grow true
+              :style
+              {:min-width "0px"
+               :min-height "0px"}}]
             (mapv #(render-layer-node %
                                       canvas-id
                                       params) tree))]
      ;; 工具栏
-     [:block {:class "layer-toolbar"
-              :direction :horizontal
-              :spacing "4px"}
-      [:dom {:style
-             {:pref-width "20px"
-              :pref-height "20px"
-              }
-             }
+     [:div {:class ["layer-toolbar"]
+            :style
+            {:display "flex"}}
+      [:div {:style
+             {:position "relative"
+              :z-index 100}}
        [:div {:style
-              {:position "relative"
-               :z-index 100}}
-        [:div {:style
-               {
-                :position "absolute"
-                :left 10
-                :top 10
-                :background-color "#FF0000"
-                }}
-         [:text {:content "context menu"
-                 :style {:pref-height "20px"
-                         :text-fill "white"}}]]]
-       [:krro.painting/add-layer-popup {:krro.painting/canvas-id canvas-id}]]
+              {:min-width "0px"
+               :position "absolute"
+               :left 10
+               :top 10
+               }}
+        [:text {:content "context menu"
+                :style {:min-width "0px"
+                        :text-fill "white"}}]]]
+      [:krro.painting/add-layer-popup {:krro.painting/canvas-id canvas-id}]
 
       [:image {:src (icon/light-dark [:trash])
                :width 20
                ;; 删除图层
                :on-click
                (fn [_]
-                 (log/info "on-click")
                  (store/dispatch
                    [:delete-selected-layers canvas-id]))}]
-      [:button {:class "layer-toolbar-button" :content "dup"
+      [:button {:class "layer-toolbar-button"
+                :content "dup"
                 :on-click
-                (fn [_]
-                  (layer-undo/duplicate-selected-layer-undo! canvas-id))}]]]))
+                (fn [{:keys [screen-x screen-y]}]
+                  (popup/open!
+                    (frame/window frame)
+                    {:type :layout
+                     :layout [:block {:style
+                                      {:background-color "red"}}
+                              [:text {:content "Is is a popup panel"}]]
+                     :x screen-x
+                     :y screen-y}))}]]]))
+
+;{:type :toast
+; :action (fn [] (log/info "on toast action"))
+; :action-label "Create Layer"
+; :dismiss-on-action? true
+; :message "Painting with krro!"}

@@ -8,12 +8,14 @@
    [top.kzre.krro.plugin.painting.core.store :as store]
    [top.kzre.krro.plugin.painting.editor.core.ui.layer-browser :as lb]
    [top.kzre.krro.plugin.painting.editor.core.ui.tool-bar :as tb]
-   [top.kzre.krro.ui.core.core :as krro.ui])
+   [top.kzre.krro.ui.core.core :as krro.ui]
+   [top.kzre.krro.ui.core.spec.popup :as popup])
   (:import
     (top.kzre.krro.ui.core.spec IElement)
     [top.kzre.krro.util.math KMath]))
 
 (def ^:private divider-width 5)
+(def ^:private left-percent-init 70)
 
 ;; TODO 场外通信
 (def ^:private toggle-tool-bar-key ::toggle-tool-bar)
@@ -33,6 +35,10 @@
 ;; TODO FIX menu 使用注册的方式编写，因为各个插件共用一个menu
 (defn- canvas-container-key [] ::canvas-container)
 
+(defn- left-basis-init [^IElement el]
+  (when el
+    (* left-percent-init 0.01 (.getWidth el))))
+
 ;(menu-bar/menu-bar frame)
 (defn- component [_]
   (log/info "create component instance")
@@ -41,91 +47,117 @@
         (atom 
           {:dragging false
            :start-x nil
-           :start-left-basis 200
-           :left-basis 200})
+           :start-left-basis nil
+           :left-basis nil})
         canvas-container-atom (atom nil)
-        ]
-    {:on-unmount
-     (fn [_]
-       ;; 画布资源，由SPA 组件管理
-       (ensure-canvas state-atom nil))
-     :on-mount
-     (fn [_ frame]
-       (let [canvas-container-ref (krro.ui/ref frame (canvas-container-key))
-             dom-ref (krro.ui/ref frame ::dom)]
-         (log/info "find canvas container ref=" canvas-container-ref)
-         (log/info "find dom ref=" dom-ref)
-         (reset! canvas-container-atom canvas-container-ref)))
+        clamp-left-basis
+        (fn [left-basis]
+          (if-let [canvas-container @canvas-container-atom]
+            (KMath/clampD left-basis
+                          0
+                          (- (.getWidth canvas-container)
+                             divider-width))
+            left-basis))
+        get-left-basis
+        (fn []
+          (let [recorded-basis (:left-basis @split-atom)]
+            (when-let [left-basis
+                       (or recorded-basis
+                           (left-basis-init @canvas-container-atom))]
+              (let [clamped (clamp-left-basis left-basis)]
+                (when-not recorded-basis
+                  (swap! split-atom assoc
+                         :left-basis clamped))
+                clamped))))
+        divider-width-css-value
+        (str divider-width "px")
+        divider-on-press
+        (fn [{:keys [screen-x]}]
+          (let [left-basis (get-left-basis)]
+            (when left-basis
+              (swap! split-atom assoc
+                     :dragging true
+                     :start-x screen-x
+                     :left-basis left-basis
+                     :start-left-basis left-basis))))
+        divider-on-release
+        (fn [_]
+          (swap! split-atom assoc
+                 :dragging false))
+        component-on-unmount
+        (fn [_]
+          ;; 画布资源，由SPA 组件管理
+          (ensure-canvas state-atom nil))
+        component-on-mount
+        (fn [_ frame]
+          (let [canvas-container-ref (krro.ui/ref frame (canvas-container-key))]
+            (log/debug "find canvas container ref=" canvas-container-ref)
+            (reset! canvas-container-atom canvas-container-ref)))]
+    {:on-unmount component-on-unmount
+     :on-mount component-on-mount
      :render
      (fn [_ frame]
        ;; 每个Frame 只可能出现单个 Canvas
        (let [canvas-id (frame/param frame spec/canvas-id-key)]
          (ensure-canvas state-atom canvas-id)
          (if canvas-id
-           [:dom {:ref ::dom}
-            [:div {:style {:width "100%"
-                           :height "100%"}}
-             [:div {:style {:display "flex"
-                            :flex-direction "column"
-                            :width "100%"
-                            :height "100%"
-                           }
-                    }
-              ;; 顶部工具选择栏
-              (tb/tool-bar-vnode
-                {:style {:width "auto"}}
-                canvas-id frame)
-              [:div {:ref (canvas-container-key)
-                     :style
-                     {:flex-grow 1
+           [:dom {:ref ::dom
+                  :stylesheet
+                  ["classpath:/resources/krro/plugin/painting/editor/core/stylesheets/layer_browser.dark.edn"]
+                  }
+            [:div {:style
+                   {:display "flex"
+                    :flex-direction "column"
+                    :width "100%"
+                    :height "100%"}}
+             ;; 顶部工具选择栏
+             (tb/tool-bar-vnode
+               {:style {:width "auto"}}
+               canvas-id frame)
+             [:div {:ref (canvas-container-key)
+                    :style
+                    {:flex-grow 1
 
-                      :display "flex"
-                      :flex-direction "row"}}
-               ;; 左侧画布
-               [:krro.painting/canvas
-                {:krro.painting/canvas-id canvas-id
-                 :style
-                 {:flex-basis
-                  (let [{:keys [left-basis]} @split-atom]
-                    (log/info "set flex-basis=" left-basis)
-                    (str (double left-basis) "px"))
-                  }}]
-               [:div
-                {:style
-                 {:width (str divider-width "px")
-                  :cursor "h_resize"}
-                 :on-drag
-                 (fn [{:keys [screen-x]}]
+                     :display "flex"
+                     :flex-direction "row"}
+                    }
+              ;; 左侧画布
+              [:krro.painting/canvas
+               {:krro.painting/canvas-id canvas-id
+                :style
+                (let [styles {:flex-shrink 0}]
+                  (if-let [left-basis (get-left-basis)]
+                    (assoc styles
+                      :flex-basis (str left-basis "px")
+                      :width "auto")
+                    (assoc styles :width (str left-percent-init "%"))))}]
+              ;; 中间的divider
+              [:div
+               {:style
+                {:width divider-width-css-value
+                 :flex-shrink 0
+                 :cursor "h_resize"}
+                :on-drag
+                (fn [{:keys [screen-x]}]
                   (let [{:keys [dragging start-x start-left-basis]} @split-atom]
                     (when (and dragging start-x start-left-basis)
                       (let [delta (- screen-x start-x)
-                           ^IElement canvas-container @canvas-container-atom
-                            new-basis (double (+ start-left-basis delta))
-                            ]
+                            new-basis (clamp-left-basis (double (+ start-left-basis delta)))]
                         (swap! split-atom assoc
-                               :left-basis (KMath/clampD new-basis
-                                                         0
-                                                         (- (.getWidth canvas-container)
-                                                            divider-width)))
+                               :left-basis new-basis)
                         (kcc/rerender! frame)
                         (log/info "on drag, new-basis=" new-basis))
                       )))
-                 :on-press
-                 (fn [{:keys [screen-x]}]
-                   (swap! split-atom assoc
-                          :dragging true
-                          :start-x screen-x
-                          :start-left-basis (:left-basis @split-atom)))
-                 :on-release
-                 (fn [e]
-                   (swap! split-atom assoc
-                          :dragging false))}]
-               ;; 右侧图层面板
-               (lb/layer-browser
-                 {:style
-                  {:flex-grow 1
-                   }}
-                 canvas-id frame)]]]]
+                :on-press divider-on-press
+                :on-release divider-on-release}]
+              ;; 右侧图层面板
+              (lb/layer-browser
+                ;; 涉及到控制逻辑的样式留在这里
+                {:style
+                 {:flex-grow 1
+                  :flex-shrink 1
+                  :min-width "0px"}}
+                canvas-id frame)]]]
            [:text :content "Invalid Canvas State."])
          ))}))
 

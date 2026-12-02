@@ -1,22 +1,31 @@
 ;; component/layer-browser.edn
 ;; 不带 -text 的，就是容器，只标注可继承样式.
-[{}
+[{:context :dom}
 
  [".layer-browser"
-  {:background-color :kr/surface
-   :padding :p2
-   :spacing :p2
+  {:display "flex"
+   :flex-direction "column"
+
+
+   :background-color :kr/surface
+   :padding-left :p2
+   :padding-right :p2
+   :row-gap :p2
    :border-color :kr/border-color
    :border-width "0 0 0 1px"}]
 
  [".layer-browser-title"
-  {:text-fill :kr/secondary-color
+  {:min-width "0px"
+
+   :text-fill :kr/secondary-color
    :font-weight :font-weight-bold
    :font-size :font-size-sm
    :padding "0 0 5px 0"}]
 
  [".layer-list"
-  {:spacing "2px"
+  {:min-width "0px"
+
+   :spacing "2px"
    :padding :p1
    :background-color :kr/secondary-surface
    :background-radius :radius-lg}]
